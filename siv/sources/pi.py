@@ -12,11 +12,14 @@ reasoning / totalTokens) and `model`, which we aggregate into the shared
 usage shape. Parsed via the same glob candidate list as Claude/Codex.
 """
 
+import glob
+import os
 from datetime import datetime
 
 from ..config import PI_GLOB
+from ..io_util import read_records
 from ..text import usable_user_text
-from .jsonl_files import collect_jsonl, delete_file_session, file_messages
+from .jsonl_files import cached_entry, collect_jsonl, delete_file_session, file_messages
 
 
 def _text_blocks(content):
@@ -43,10 +46,70 @@ def _duration_s(first_ts, last_ts):
         return 0
 
 
+def _parent_signature(reference):
+    # Synced logs retain the original machine's absolute path. Resolve only
+    # within the local Pi session store, using the UUID-bearing filename.
+    name = reference.replace("\\", "/").rsplit("/", 1)[-1]
+    if not name.endswith(".jsonl"):
+        return None
+    matches = glob.glob(os.path.join(os.path.dirname(PI_GLOB), glob.escape(name)))
+    if len(matches) != 1:
+        return None
+    path = matches[0]
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return None
+    return path, stat.st_mtime_ns, stat.st_size
+
+
+def _usage_records(records):
+    for record in records:
+        message = record.get("message") or {}
+        if record.get("type") == "message" and message.get("role") == "assistant" and message.get("usage"):
+            yield record.get("id"), message
+
+
+def _inherited_usage(records, parent, session_id):
+    if not parent:
+        return None
+    parent_meta = next((r for r in parent if r.get("type") == "session"), {})
+    if not parent_meta.get("id") or parent_meta["id"] == session_id:
+        return None
+    parent_usage = dict(_usage_records(parent))
+    if None in parent_usage or "" in parent_usage:
+        return None
+    inherited = set()
+    saw_new = False
+    for entry_id, message in _usage_records(records):
+        if not entry_id:
+            return None
+        if entry_id not in parent_usage:
+            saw_new = True
+        elif saw_new or parent_usage[entry_id] != message:
+            return None
+        else:
+            inherited.add(entry_id)
+    return inherited
+
+
 def parse_pi(records):
     meta = next((r for r in records if r.get("type") == "session"), None)
     if not meta:
         return None
+
+    session_id = meta.get("id") or ""
+    parent_ref = meta.get("parentSession")
+    parent_sig = _parent_signature(parent_ref) if parent_ref else None
+    inherited = set()
+    usage_scope = "session"
+    if parent_ref:
+        try:
+            parent = read_records(parent_sig[0]) if parent_sig else None
+        except OSError:
+            parent = None
+        inherited = _inherited_usage(records, parent, session_id)
+        usage_scope = "branch" if inherited is not None else "unknown"
 
     first_user = ""
     last_user = ""
@@ -95,12 +158,12 @@ def parse_pi(records):
                 )
             usage = message.get("usage") or {}
             if usage:
-                input_tokens += int(usage.get("input") or 0)
-                output_tokens += int(usage.get("output") or 0)
-                output_tokens += int(usage.get("reasoning") or 0)
-                cache_read += int(usage.get("cacheRead") or 0)
-                cache_write += int(usage.get("cacheWrite") or 0)
                 peak_context = max(peak_context, int(usage.get("totalTokens") or 0))
+                if inherited is not None and record.get("id") not in inherited:
+                    input_tokens += int(usage.get("input") or 0)
+                    output_tokens += int(usage.get("output") or 0)
+                    cache_read += int(usage.get("cacheRead") or 0)
+                    cache_write += int(usage.get("cacheWrite") or 0)
             if message.get("model"):
                 model = message["model"]
 
@@ -108,17 +171,17 @@ def parse_pi(records):
         return None
 
     sort_ts = last_ts or first_ts
-    session_id = meta.get("id") or ""
     if not sort_ts or not session_id:
         return None
 
     usage = None
-    if input_tokens or output_tokens or tool_calls or user_turns or model:
+    if peak_context or input_tokens or output_tokens or tool_calls or user_turns or model or parent_ref:
         usage = {
-            "input_tokens": input_tokens,
-            "output_tokens": output_tokens,
-            "cache_read_tokens": cache_read,
-            "cache_creation_tokens": cache_write,
+            "input_tokens": input_tokens if inherited is not None else None,
+            "output_tokens": output_tokens if inherited is not None else None,
+            "cache_read_tokens": cache_read if inherited is not None else None,
+            "cache_creation_tokens": cache_write if inherited is not None else None,
+            "token_scope": usage_scope,
             "tool_calls": tool_calls,
             "user_turns": user_turns,
             "messages": messages,
@@ -137,12 +200,24 @@ def parse_pi(records):
         "last_user": last_user,
         "last_assistant": last_assistant,
         "usage": usage,
+        "parent_ref": parent_ref,
+        "parent_signature": parent_sig,
     }
+
+
+def _parent_current(entry):
+    if not entry or not entry.get("parent_ref"):
+        return True
+    return _parent_signature(entry["parent_ref"]) == entry["parent_signature"]
+
+
+def cached_pi_entry(path, parser=parse_pi):
+    return cached_entry(path, parser, dependencies_current=_parent_current)
 
 
 def collect(limit):
     """Return up to `limit` Pi session entries (mtime-sorted candidates)."""
-    return collect_jsonl(PI_GLOB, "pi", parse_pi, limit)
+    return collect_jsonl(PI_GLOB, "pi", parse_pi, limit, load_entry=cached_pi_entry)
 
 
 def _session_id(record):

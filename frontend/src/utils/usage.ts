@@ -1,5 +1,5 @@
 import type { Session, SessionUsage } from "../types";
-import { formatDuration, formatTokens } from "./format";
+import { formatDuration, formatTokens } from "./format.ts";
 
 /** Lifetime sum when adapters report cumulative in/out/cache. */
 export function lifetimeTotal(u: SessionUsage): number {
@@ -14,103 +14,28 @@ export function lifetimeTotal(u: SessionUsage): number {
 /** Cache hit rate among input-bound tokens; null if not meaningful. */
 export function cacheHitRate(u: SessionUsage): number | null {
   const cacheRead = u.cache_read_tokens || 0;
-  const input = u.input_tokens || 0;
-  if (cacheRead + input <= 0) return null;
-  if (cacheRead === 0) return null;
-  return Math.round((cacheRead / (cacheRead + input)) * 100);
+  const totalInput = cacheRead + (u.input_tokens || 0) + (u.cache_creation_tokens || 0);
+  return totalInput > 0 ? Math.round((cacheRead / totalInput) * 100) : null;
 }
 
-/**
- * True when usage is context occupancy only (no real lifetime split).
- * Grok is the main case; also treat empty out+cache with input≈peak.
- */
-export function isContextOnlyUsage(source: string, u: SessionUsage): boolean {
-  if (source === "grok") return true;
-  const out = u.output_tokens || 0;
-  const cr = u.cache_read_tokens || 0;
-  const cc = u.cache_creation_tokens || 0;
-  const peak = u.peak_context_tokens || 0;
-  const input = u.input_tokens || 0;
-  if (out > 0 || cr > 0 || cc > 0) return false;
-  if (peak > 0 && input > 0 && Math.abs(peak - input) / peak < 0.05) {
-    return true;
-  }
-  return false;
+/** Grok records context occupancy, not a lifetime token breakdown. */
+export function isContextOnlyUsage(source: string): boolean {
+  return source === "grok";
 }
 
 export function contextSize(u: SessionUsage): number {
-  return u.peak_context_tokens || u.input_tokens || 0;
+  return u.peak_context_tokens || 0;
 }
 
-/**
- * Model family → max context window (in tokens). Matched by prefix
- * against the model string. Falls back to a source-based default
- * when the model is unknown or empty.
- *
- * Values reflect publicly documented context windows as of 2026-08.
- * 1m variants get a higher limit; everything else uses the base.
- */
-const CONTEXT_LIMITS: { prefix: string; limit: number }[] = [
-  // Claude — 200K standard, 1M for extended variants
-  { prefix: "claude-opus-4-6-thinking-1m", limit: 1_000_000 },
-  { prefix: "claude-opus-4-1m", limit: 1_000_000 },
-  { prefix: "claude-sonnet-4-1m", limit: 1_000_000 },
-  { prefix: "claude", limit: 200_000 },
-  // GPT / Codex — 128K standard, 1M for codex-max variants
-  { prefix: "gpt-5.1-codex-max", limit: 1_000_000 },
-  { prefix: "gpt-5-codex", limit: 400_000 },
-  { prefix: "gpt-5.3-codex", limit: 400_000 },
-  { prefix: "gpt-5.6", limit: 400_000 },
-  { prefix: "gpt-5.5", limit: 400_000 },
-  { prefix: "gpt-5.4", limit: 400_000 },
-  { prefix: "gpt-5", limit: 128_000 },
-  { prefix: "gpt-4", limit: 128_000 },
-  // GLM — 128K standard, 1M for -1m variants
-  { prefix: "glm-5-2-1m", limit: 1_000_000 },
-  { prefix: "glm", limit: 128_000 },
-  // Gemini
-  { prefix: "gemini-3", limit: 1_000_000 },
-  { prefix: "gemini-2", limit: 1_000_000 },
-  { prefix: "gemini", limit: 128_000 },
-  // Grok
-  { prefix: "grok-4", limit: 256_000 },
-  { prefix: "grok", limit: 128_000 },
-  // DeepSeek
-  { prefix: "deepseek", limit: 128_000 },
-  // Kimi
-  { prefix: "kimi", limit: 128_000 },
-  // SWE
-  { prefix: "swe", limit: 128_000 },
-];
-
-const SOURCE_DEFAULT_LIMITS: Record<string, number> = {
-  claude: 200_000,
-  codex: 128_000,
-  devin: 128_000,
-  grok: 128_000,
-  pi: 128_000,
-  copilot: 200_000,
-  opencode: 128_000,
-};
-
-export function modelContextLimit(model: string, source: string): number {
-  const m = (model || "").toLowerCase();
-  for (const entry of CONTEXT_LIMITS) {
-    if (m.startsWith(entry.prefix)) return entry.limit;
-  }
-  return SOURCE_DEFAULT_LIMITS[source] || 128_000;
+export function contextLabel(u: SessionUsage | null, source: string): string | null {
+  const tokens = u ? contextSize(u) : 0;
+  return tokens > 0 ? `${formatTokens(tokens)} ${isContextOnlyUsage(source) ? "ctx" : "peak ctx"}` : null;
 }
 
-/** Context fill percentage (0–100), or null when context is 0. */
-export function contextPressure(
-  u: SessionUsage,
-  model: string,
-  source: string,
-): number | null {
-  const ctx = contextSize(u);
-  if (ctx <= 0) return null;
-  const limit = modelContextLimit(model, source);
-  return Math.min(100, Math.round((ctx / limit) * 100));
+export function latestContext(u: SessionUsage) {
+  const context = u.latest_context;
+  if (!context || context.tokens < 0 || context.window <= 0) return null;
+  return { ...context, percent: Math.round((context.tokens / context.window) * 100) };
 }
 
 /** Color bucket for a pressure percentage. */
@@ -196,16 +121,19 @@ export function usageChipModel(
   usage: SessionUsage,
   source: string,
 ): UsageChipModel {
-  const contextOnly = isContextOnlyUsage(source, usage);
-  const ctx = contextSize(usage);
+  const contextOnly = isContextOnlyUsage(source);
   const out = usage.output_tokens || 0;
   const tools = usage.tool_calls || 0;
   const turns = usage.user_turns || 0;
 
-  const primary = ctx > 0 ? `${formatTokens(ctx)} ctx` : "—";
+  const primary = contextLabel(usage, source) ?? "—";
 
   const sec: string[] = [];
-  if (!contextOnly && out > 0) sec.push(`${formatTokens(out)} out`);
+  if (usage.token_scope === "branch") {
+    sec.push(`${formatTokens(lifetimeTotal(usage))} branch tokens`);
+  } else if (!contextOnly && out > 0) {
+    sec.push(`${formatTokens(out)} out`);
+  }
   if (tools > 0) sec.push(`${tools} tools`);
   if (turns > 0) sec.push(`${turns} turns`);
 
@@ -235,13 +163,13 @@ export function usageSemanticsNote(source: string, contextOnly: boolean): string
     return "Claude sums each assistant turn’s usage. Cache read/write often dominate the lifetime total; Context is peak size for one turn.";
   }
   if (source === "codex") {
-    return "Codex uses the last cumulative token_count. Context is the largest per-turn total seen in the session.";
+    return "Peak context is the largest recorded turn. The bar uses the last recorded turn and its own window.";
   }
   if (source === "devin") {
     return "Devin aggregates metrics from its session database (lifetime sums). Context is peak assistant input tokens.";
   }
   if (source === "pi") {
-    return "Pi sums each assistant turn’s usage from the session JSONL. Context is the largest single-turn total seen.";
+    return "Peak context includes inherited turns; branch token totals cover only requests made after the fork.";
   }
   if (source === "copilot") {
     return "Copilot CLI sums per-turn usage events from its session store. Context is the largest single-turn input tokens.";
@@ -256,19 +184,24 @@ export function usageSemanticsNote(source: string, contextOnly: boolean): string
 export function usageCopyText(session: Session): string {
   const u = session.usage;
   if (!u) return "";
-  const contextOnly = isContextOnlyUsage(session.source, u);
-  const hit = cacheHitRate(u);
+  const contextOnly = isContextOnlyUsage(session.source);
+  const usageAvailable = !contextOnly && u.token_scope !== "unknown";
+  const hit = usageAvailable ? cacheHitRate(u) : null;
+  const ctx = contextSize(u);
+  const latest = latestContext(u);
+  const tokenValue = (value: number | null) => usageAvailable ? formatTokens(value || 0) : "n/a";
   const lines = [
     `source: ${session.source}`,
     `title: ${session.title || "(none)"}`,
     `model: ${u.model || "—"}`,
-    `context: ${formatTokens(contextSize(u))}`,
-    `output: ${contextOnly ? "n/a" : formatTokens(u.output_tokens || 0)}`,
-    `input: ${formatTokens(u.input_tokens || 0)}`,
-    `cache read: ${formatTokens(u.cache_read_tokens || 0)}`,
-    `cache write: ${formatTokens(u.cache_creation_tokens || 0)}`,
-    `lifetime total: ${contextOnly ? "n/a (context size only)" : formatTokens(lifetimeTotal(u))}`,
-    `cache hit: ${hit === null ? "—" : hit + "%"}`,
+    `${contextOnly ? "context" : "peak context"}: ${ctx > 0 ? formatTokens(ctx) : "—"}`,
+    ...(latest ? [`last recorded context: ${formatTokens(latest.tokens)} / ${formatTokens(latest.window)} (${latest.percent}%)`] : []),
+    `output: ${tokenValue(u.output_tokens)}`,
+    `input: ${tokenValue(u.input_tokens)}`,
+    `cache read: ${tokenValue(u.cache_read_tokens)}`,
+    `cache write: ${tokenValue(u.cache_creation_tokens)}`,
+    `${u.token_scope === "branch" || u.token_scope === "unknown" ? "branch total" : "session total"}: ${tokenValue(lifetimeTotal(u))}`,
+    `cumulative cache hit rate: ${hit === null ? "—" : hit + "%"}`,
     `tools: ${u.tool_calls || 0}`,
     `turns: ${u.user_turns || 0}`,
     `messages: ${u.messages || 0}`,

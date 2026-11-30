@@ -22,14 +22,15 @@ def parse_file(path, parser):
     return entry
 
 
-def cached_entry(path, parser):
+def cached_entry(path, parser, *, dependencies_current=None):
     try:
         st = os.stat(path)
     except OSError:
         return None
     hit = cache.get(path)
     if hit and hit[0] == st.st_mtime_ns and hit[1] == st.st_size:
-        return hit[2]
+        if dependencies_current is None or dependencies_current(hit[2]):
+            return hit[2]
     try:
         entry = parse_file(path, parser)
     except OSError:
@@ -38,7 +39,7 @@ def cached_entry(path, parser):
     return entry
 
 
-def collect_jsonl(pattern, source, parser, limit):
+def collect_jsonl(pattern, source, parser, limit, *, load_entry=cached_entry):
     """Glob session files, parse newest first, return up to `limit` entries.
 
     Dedup by session_id is left to scan_sessions (syncthing conflict copies
@@ -54,7 +55,7 @@ def collect_jsonl(pattern, source, parser, limit):
 
     entries = []
     for _, path in candidates[:limit]:
-        entry = cached_entry(path, parser)
+        entry = load_entry(path, parser)
         if entry is None:
             continue
         # Defensive: ensure source matches the collector.

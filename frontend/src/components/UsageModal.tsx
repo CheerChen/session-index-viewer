@@ -8,11 +8,10 @@ import {
 } from "../utils/format";
 import {
   cacheHitRate,
-  contextPressure,
   contextSize,
   isContextOnlyUsage,
+  latestContext,
   lifetimeTotal,
-  modelContextLimit,
   pressureColor,
   tokenMixParts,
   usageCopyText,
@@ -95,13 +94,14 @@ export function UsageModal({
 
   if (!usage) return null;
 
-  const contextOnly = isContextOnlyUsage(session.source, usage);
+  const contextOnly = isContextOnlyUsage(session.source);
+  const branch = usage.token_scope === "branch";
+  const branchUnknown = usage.token_scope === "unknown";
   const mix = tokenMixParts(usage, contextOnly);
   const hit = cacheHitRate(usage);
   const total = lifetimeTotal(usage);
   const ctx = contextSize(usage);
-  const ctxLimit = modelContextLimit(usage.model, session.source);
-  const pressure = contextPressure(usage, usage.model, session.source);
+  const context = latestContext(usage);
 
   const handleCopy = async () => {
     try {
@@ -124,10 +124,10 @@ export function UsageModal({
         { label: "Messages", value: String(usage.messages || 0) },
       ]
     : [
-        { label: "Context", value: formatTokens(ctx) },
+        { label: "Peak ctx", value: ctx > 0 ? formatTokens(ctx) : "—" },
         {
-          label: "Output",
-          value: formatTokens(usage.output_tokens || 0),
+          label: branch || branchUnknown ? "Branch tokens" : "Output",
+          value: branchUnknown ? "—" : formatTokens(branch ? total : usage.output_tokens || 0),
         },
         { label: "Tools", value: String(usage.tool_calls || 0) },
         { label: "Turns", value: String(usage.user_turns || 0) },
@@ -137,7 +137,7 @@ export function UsageModal({
         },
       ];
 
-  const tokenRows: { label: string; value: string }[] = contextOnly
+  const tokenRows: { label: string; value: string }[] = contextOnly || branchUnknown
     ? []
     : [
         { label: "Input", value: formatTokens(usage.input_tokens || 0) },
@@ -150,14 +150,10 @@ export function UsageModal({
           label: "Cache write",
           value: formatTokens(usage.cache_creation_tokens || 0),
         },
-        { label: "Lifetime total", value: formatTokens(total) },
+        { label: branch ? "Branch total" : "Session total", value: formatTokens(total) },
         {
-          label: "Cache hit rate",
+          label: "Cumulative cache hit rate",
           value: hit === null ? "—" : `${hit}%`,
-        },
-        {
-          label: "Peak context",
-          value: formatTokens(usage.peak_context_tokens || 0),
         },
       ];
 
@@ -242,25 +238,25 @@ export function UsageModal({
               </div>
             ))}
           </div>
-          {pressure !== null && (
+          {context && (
             <div className="usage-pressure">
               <div className="usage-pressure-head">
                 <span className="usage-pressure-label">
-                  Context pressure
+                  Last recorded context
                 </span>
                 <span
                   className="usage-pressure-value"
-                  style={{ color: pressureColor(pressure) }}
+                  style={{ color: pressureColor(context.percent) }}
                 >
-                  {pressure}% of {formatTokens(ctxLimit)}
+                  {formatTokens(context.tokens)} / {formatTokens(context.window)} ({context.percent}%)
                 </span>
               </div>
-              <div className="usage-pressure-track">
+              <div className="usage-pressure-track" aria-hidden="true">
                 <div
                   className="usage-pressure-fill"
                   style={{
-                    width: `${pressure}%`,
-                    background: pressureColor(pressure),
+                    width: `${Math.min(100, context.percent)}%`,
+                    background: pressureColor(context.percent),
                   }}
                 />
               </div>
@@ -268,7 +264,14 @@ export function UsageModal({
           )}
         </section>
 
-        {contextOnly ? (
+        {branchUnknown ? (
+          <section className="usage-group">
+            <div className="usage-callout" role="note">
+              <strong>Branch usage unavailable</strong>
+              The inherited requests could not be verified against the parent session.
+            </div>
+          </section>
+        ) : contextOnly ? (
           <section className="usage-group">
             <div className="usage-callout" role="note">
               <strong>Context size only</strong>
@@ -278,7 +281,7 @@ export function UsageModal({
           </section>
         ) : (
           <section className="usage-group">
-            <div className="usage-section-label">Tokens</div>
+            <div className="usage-section-label">{branch ? "Branch usage" : "Tokens"}</div>
             {mix.length > 0 && (
               <div className="usage-mix-bars">
                 {mix.map((part) => (

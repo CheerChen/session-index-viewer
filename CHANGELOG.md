@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Usage
+- Pi forks report tokens from new requests only, without counting copied history or adding reasoning twice. Peak context still includes the inherited turns.
+- Session cards show peak context as a token count. Codex details use the latest recorded context and its recorded window for the progress bar, not lifetime usage or a guessed limit.
+- Cumulative cache hit rate now includes cache writes in the input total.
+
 ## 2026-11-02
 
 ### Windows

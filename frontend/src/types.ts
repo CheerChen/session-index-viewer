@@ -3,14 +3,16 @@
 // Devin, Grok). Field semantics differ by source — see usage utils.
 
 export interface SessionUsage {
-  input_tokens: number;
-  output_tokens: number;
-  cache_read_tokens: number;
-  cache_creation_tokens: number;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cache_read_tokens: number | null;
+  cache_creation_tokens: number | null;
+  token_scope?: "session" | "branch" | "unknown";
   tool_calls: number;
   user_turns: number;
   messages: number;
   peak_context_tokens: number;
+  latest_context?: { tokens: number; window: number } | null;
   duration_s: number;
   model: string;
 }

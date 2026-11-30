@@ -512,7 +512,8 @@
         color: var(--usage-pressure-mid);
       }
 
-      .row-project {
+      .row-project,
+      .row-ctx {
         overflow: hidden;
         min-width: 0;
         text-overflow: ellipsis;

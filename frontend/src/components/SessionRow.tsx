@@ -7,6 +7,7 @@ import {
   highlight,
   sourceAccent,
 } from "../utils/format";
+import { contextLabel } from "../utils/usage";
 import { PinIcon } from "./Icons";
 
 // Fixed row height lets the list virtualizer skip measuring.
@@ -53,6 +54,7 @@ function SessionRowImpl({
 }: SessionRowProps) {
   const headless = headlessOrigin(session);
   const title = session.title || session.first_user || session.session_id;
+  const context = contextLabel(session.usage, session.source);
   const classes = [
     "row",
     active ? "is-active" : "",
@@ -102,6 +104,7 @@ function SessionRowImpl({
             {session.usage.user_turns}t
           </span>
         )}
+        {context && <span className="row-ctx" title={context}>{context}</span>}
         {hitCount > 0 && (
           <span className="row-hits" title="Messages matching the search">
             {hitCount} {hitCount === 1 ? "hit" : "hits"}

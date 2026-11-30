@@ -82,6 +82,7 @@ def parse_codex(records):
     # last non-null total_token_usage as the session sum.
     total_usage = None
     peak_context_tokens = 0
+    latest_context = None
     tool_calls = 0
     user_turns = 0
     messages = 0
@@ -105,13 +106,11 @@ def parse_codex(records):
                 tot = info.get("total_token_usage")
                 if tot:
                     total_usage = tot
-                last = info.get("last_token_usage") or {}
-                # last_token_usage.total_tokens ≈ context for that turn.
-                peak_context_tokens = max(
-                    peak_context_tokens,
-                    int(last.get("total_tokens") or 0),
-                    int((tot or {}).get("total_tokens") or 0),
-                )
+                last = (info.get("last_token_usage") or {}).get("total_tokens")
+                if isinstance(last, int) and last >= 0:
+                    peak_context_tokens = max(peak_context_tokens, last)
+                    window = info.get("model_context_window")
+                    latest_context = {"tokens": last, "window": window} if isinstance(window, int) and window > 0 else None
             elif etype == "user_message":
                 user_turns += 1
 
@@ -166,23 +165,22 @@ def parse_codex(records):
         return None
 
     usage = None
-    if total_usage or tool_calls or user_turns or model:
+    if total_usage or peak_context_tokens or latest_context or tool_calls or user_turns or model:
         inp = int((total_usage or {}).get("input_tokens") or 0)
         out = int((total_usage or {}).get("output_tokens") or 0)
-        # reasoning_output_tokens is billed/output-adjacent; fold into output.
-        out += int((total_usage or {}).get("reasoning_output_tokens") or 0)
+        # Codex input totals already include cached reads and writes.
         cached = int((total_usage or {}).get("cached_input_tokens") or 0)
-        if not peak_context_tokens:
-            peak_context_tokens = int((total_usage or {}).get("total_tokens") or 0)
+        written = int((total_usage or {}).get("cache_write_input_tokens") or 0)
         usage = {
-            "input_tokens": inp,
+            "input_tokens": max(0, inp - cached - written),
             "output_tokens": out,
             "cache_read_tokens": cached,
-            "cache_creation_tokens": 0,
+            "cache_creation_tokens": written,
             "tool_calls": tool_calls,
             "user_turns": user_turns,
             "messages": messages,
             "peak_context_tokens": peak_context_tokens,
+            "latest_context": latest_context,
             "duration_s": _duration_s(first_ts, last_ts or sort_ts),
             "model": model,
         }

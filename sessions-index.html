@@ -887,38 +887,40 @@
         return `${sec}s`;
       }
 
-      // One-line summary shown in the meta-value cell.
-      // Grok only has context occupancy (mapped into input + peak); skip a
-      // redundant peak suffix when it equals the token total.
-      function usageSummary(u) {
-        const total = (u.input_tokens || 0) + (u.output_tokens || 0) +
-                      (u.cache_read_tokens || 0) + (u.cache_creation_tokens || 0);
-        const peak = u.peak_context_tokens || 0;
-        const peakPart =
-          peak && peak !== total ? ` · peak ${formatTokens(peak)}` : "";
-        return `${formatTokens(total)} tokens${peakPart} · ${u.tool_calls || 0} tools · ${u.user_turns || 0} turns`;
+      function usageSummary(u, source) {
+        const parts = [];
+        if (u.peak_context_tokens) {
+          parts.push(`${formatTokens(u.peak_context_tokens)} ${source === "grok" ? "ctx" : "peak ctx"}`);
+        }
+        if (u.token_scope === "unknown") {
+          parts.push("Branch usage unavailable");
+        } else if (source !== "grok") {
+          const total = (u.input_tokens || 0) + (u.output_tokens || 0) +
+                        (u.cache_read_tokens || 0) + (u.cache_creation_tokens || 0);
+          parts.push(`${formatTokens(total)} ${u.token_scope === "branch" ? "branch tokens" : "tokens"}`);
+        }
+        parts.push(`${u.tool_calls || 0} tools`, `${u.user_turns || 0} turns`);
+        return parts.join(" · ");
       }
 
-      // Multi-line breakdown shown in the hover tooltip. Real newlines are
-      // preserved inside a quoted HTML attribute and rendered by the
-      // pre-line white-space rule; only the model name is user-adjacent so
-      // it gets escaped.
-      function usageTooltip(u) {
+      // Escape the model name before embedding the tooltip in an HTML attribute.
+      function usageTooltip(u, source) {
         const cacheRead = u.cache_read_tokens || 0;
         const input = u.input_tokens || 0;
-        // cache hit rate: of all input-bound tokens, how many came from
-        // cache reads instead of fresh processing. Higher = better reuse.
-        const hitRate = (cacheRead + input) > 0
-          ? Math.round((cacheRead / (cacheRead + input)) * 100)
-          : null;
-        const lines = [
-          `model: ${escapeHtml(u.model || "—")}`,
+        const cacheWrite = u.cache_creation_tokens || 0;
+        const totalInput = cacheRead + input + cacheWrite;
+        const hitRate = totalInput > 0 ? Math.round((cacheRead / totalInput) * 100) : null;
+        const tokenLines = u.token_scope === "unknown" ? ["Branch usage unavailable"] : source === "grok" ? [] : [
           `input tokens: ${formatTokens(input)}`,
           `output tokens: ${formatTokens(u.output_tokens || 0)}`,
           `cache read: ${formatTokens(cacheRead)}`,
-          `cache creation: ${formatTokens(u.cache_creation_tokens || 0)}`,
-          `cache hit rate: ${hitRate === null ? "—" : hitRate + "%"}`,
-          `context / peak: ${formatTokens(u.peak_context_tokens || 0)}`,
+          `cache write: ${formatTokens(cacheWrite)}`,
+          `cumulative cache hit rate: ${hitRate === null ? "—" : hitRate + "%"}`,
+        ];
+        const lines = [
+          `model: ${escapeHtml(u.model || "—")}`,
+          ...tokenLines,
+          `${source === "grok" ? "context" : "peak context"}: ${u.peak_context_tokens ? formatTokens(u.peak_context_tokens) : "—"}`,
           `tool calls: ${u.tool_calls || 0}`,
           `user turns: ${u.user_turns || 0}`,
           `messages: ${u.messages || 0}`,
@@ -1085,9 +1087,9 @@
                     </div>
                     ${
                       item.usage
-                        ? `<div class="meta-row" data-tooltip="${usageTooltip(item.usage)}" data-tooltip-multiline>
+                        ? `<div class="meta-row" data-tooltip="${usageTooltip(item.usage, item.source)}" data-tooltip-multiline>
                              <div class="meta-label">usage</div>
-                             <div class="meta-value">${escapeHtml(usageSummary(item.usage))}</div>
+                             <div class="meta-value">${escapeHtml(usageSummary(item.usage, item.source))}</div>
                            </div>`
                         : ""
                     }

@@ -42,7 +42,7 @@ def scan_sessions(limit, full=False):
         items = []
         seen = set()
         for _, path, parser in stats[:limit]:
-            entry = cached_entry(path, parser)
+            entry = pi.cached_pi_entry(path) if parser is pi.parse_pi else cached_entry(path, parser)
             if entry is None:
                 continue
             key = f"{entry['source']}|{entry['session_id']}"

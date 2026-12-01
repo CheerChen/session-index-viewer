@@ -93,6 +93,94 @@ def _inherited_usage(records, parent, session_id):
     return inherited
 
 
+def _active_branch(records):
+    """Entries on the path from the leaf (last entry) back to the root.
+
+    Pi resumes at the last appended entry. Version-1 logs have no tree
+    links and are read as one linear branch.
+    """
+    entries = [r for r in records if r.get("type") != "session"]
+    if not any("parentId" in r for r in entries):
+        return entries
+    by_id = {r["id"]: r for r in entries if r.get("id")}
+    path = []
+    seen = set()
+    current = next((r for r in reversed(entries) if r.get("id")), None)
+    while current is not None and current["id"] not in seen:
+        seen.add(current["id"])
+        path.append(current)
+        current = by_id.get(current.get("parentId"))
+    path.reverse()
+    return path
+
+
+def _measured_usage(record):
+    """(context tokens, usage, message) of a turn Pi trusts for context size.
+
+    Same rule as Pi's footer: aborted, errored and all-zero responses carry
+    no valid usage.
+    """
+    message = record.get("message") or {}
+    if record.get("type") != "message" or message.get("role") != "assistant":
+        return None
+    if message.get("stopReason") in ("aborted", "error"):
+        return None
+    usage = message.get("usage") or {}
+    tokens = int(usage.get("totalTokens") or 0) or sum(
+        int(usage.get(key) or 0) for key in ("input", "output", "cacheRead", "cacheWrite")
+    )
+    return (tokens, usage, message) if tokens > 0 else None
+
+
+def _context_status(records):
+    """Latest context, compactions and latest cache reuse on the active branch.
+
+    The window is left empty: logs do not record it (see siv.pi_models).
+    """
+    latest = None
+    latest_at = -1
+    compacted_at = -1
+    compactions = 0
+    selected = None
+    for index, record in enumerate(_active_branch(records)):
+        if record.get("type") == "compaction":
+            compactions += 1
+            compacted_at = index
+        elif record.get("type") == "model_change" and record.get("provider") and record.get("modelId"):
+            selected = {"provider": record["provider"], "model": record["modelId"]}
+        else:
+            measured = _measured_usage(record)
+            if measured:
+                latest, latest_at = measured, index
+
+    status = {
+        "latest_context": None,
+        "context_pending": compacted_at > latest_at,
+        # Pi writes a compaction entry every time, so the count is reliable;
+        # the entry does not say whether it was automatic.
+        "compactions": {"total": compactions, "auto": None},
+        "latest_cache": None,
+        "model_ref": selected,
+    }
+    if latest is None:
+        return status
+    tokens, usage, message = latest
+    # Limits follow the physical model that answered, which a virtual
+    # selection in model_change does not name.
+    if message.get("provider") and message.get("model"):
+        status["model_ref"] = {"provider": message["provider"], "model": message["model"]}
+    if not status["context_pending"]:
+        status["latest_context"] = {"tokens": tokens, "window": None, "window_source": None}
+    cache_read = int(usage.get("cacheRead") or 0)
+    prompt = int(usage.get("input") or 0) + cache_read + int(usage.get("cacheWrite") or 0)
+    if prompt > 0:
+        status["latest_cache"] = {
+            "percent": round(cache_read / prompt * 100, 1),
+            "before_compaction": status["context_pending"],
+        }
+    return status
+
+
 def parse_pi(records):
     meta = next((r for r in records if r.get("type") == "session"), None)
     if not meta:
@@ -188,6 +276,7 @@ def parse_pi(records):
             "peak_context_tokens": peak_context,
             "duration_s": _duration_s(first_ts, sort_ts),
             "model": model,
+            **_context_status(records),
         }
 
     return {

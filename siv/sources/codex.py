@@ -83,6 +83,7 @@ def parse_codex(records):
     total_usage = None
     peak_context_tokens = 0
     latest_context = None
+    latest_cache = None
     tool_calls = 0
     user_turns = 0
     messages = 0
@@ -106,11 +107,25 @@ def parse_codex(records):
                 tot = info.get("total_token_usage")
                 if tot:
                     total_usage = tot
-                last = (info.get("last_token_usage") or {}).get("total_tokens")
+                last_usage = info.get("last_token_usage") or {}
+                last = last_usage.get("total_tokens")
                 if isinstance(last, int) and last >= 0:
                     peak_context_tokens = max(peak_context_tokens, last)
                     window = info.get("model_context_window")
-                    latest_context = {"tokens": last, "window": window} if isinstance(window, int) and window > 0 else None
+                    known = isinstance(window, int) and window > 0
+                    latest_context = {
+                        "tokens": last,
+                        "window": window if known else None,
+                        "window_source": "recorded" if known else None,
+                    }
+                    # Codex input already includes cached reads.
+                    prompt = int(last_usage.get("input_tokens") or 0)
+                    cached_in = int(last_usage.get("cached_input_tokens") or 0)
+                    latest_cache = (
+                        {"percent": round(cached_in / prompt * 100, 1), "before_compaction": False}
+                        if prompt > 0
+                        else None
+                    )
             elif etype == "user_message":
                 user_turns += 1
 
@@ -181,6 +196,11 @@ def parse_codex(records):
             "messages": messages,
             "peak_context_tokens": peak_context_tokens,
             "latest_context": latest_context,
+            # Compaction is not identified in the records read here, so
+            # neither a pending state nor a count is claimed.
+            "context_pending": False,
+            "compactions": None,
+            "latest_cache": latest_cache,
             "duration_s": _duration_s(first_ts, last_ts or sort_ts),
             "model": model,
         }

@@ -38,6 +38,10 @@ build_frontend
 
 mkdir -p "$HOME/Library/LaunchAgents"
 
+# launchd starts with a bare PATH. The server runs `pi` (and pi needs node)
+# to read Pi's model table, so keep the PATH this install ran with.
+agent_path=$(printf '%s' "$PATH" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')
+
 cat > "$plist_path" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -50,6 +54,11 @@ cat > "$plist_path" <<EOF
     <string>$python3_bin</string>
     <string>$repo_dir/server.py</string>
   </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>$agent_path</string>
+  </dict>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>

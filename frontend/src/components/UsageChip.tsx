@@ -1,5 +1,5 @@
 import type { SessionUsage } from "../types";
-import { usageChipModel } from "../utils/usage";
+import { contextChipModel, pressureColor } from "../utils/usage";
 
 interface UsageChipProps {
   usage: SessionUsage;
@@ -7,23 +7,29 @@ interface UsageChipProps {
   onOpen: () => void;
 }
 
-// Compact usage chip: bold primary ctx, muted secondary meta.
-// Full breakdown opens in UsageModal on click.
+// Context-status trigger: mini meter + occupancy when the window is known,
+// otherwise the best known size. Details open in UsageModal.
 export function UsageChip({ usage, source, onOpen }: UsageChipProps) {
-  const chip = usageChipModel(usage, source);
+  const chip = contextChipModel(usage, source);
   return (
     <button
       type="button"
       className="usage-chip"
       onClick={onOpen}
-      title="View usage details (u)"
-      aria-label={`Usage: ${chip.line}. Open details.`}
+      title="Context status (u)"
+      aria-label={`${chip.label}. Open details.`}
     >
-      <span className="usage-chip-primary">{chip.primary}</span>
-      {chip.sizeOnly && <span className="usage-chip-tag">size only</span>}
-      {chip.secondary && (
-        <span className="usage-chip-secondary">{chip.secondary}</span>
+      {chip.percent !== null && (
+        <span className="usage-chip-meter" aria-hidden="true">
+          <span
+            style={{
+              width: `${Math.min(100, chip.percent)}%`,
+              background: pressureColor(chip.percent),
+            }}
+          />
+        </span>
       )}
+      <span className="usage-chip-primary">{chip.text}</span>
       <span className="usage-chip-affordance" aria-hidden="true">
         ›
       </span>

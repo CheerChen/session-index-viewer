@@ -3,7 +3,7 @@
 import glob
 import os
 
-from . import cache
+from . import cache, pi_models
 from .config import CLAUDE_GLOB, CODEX_GLOB, PI_GLOB
 from .host import host_for
 from .resume import resume_command
@@ -109,7 +109,7 @@ def scan_sessions(limit, full=False):
             "first_user": e["first_user"],
             "last_user": e["last_user"],
             "resume_command": resume_command(e["source"], e["session_id"], e["cwd"]),
-            "usage": e.get("usage"),
+            "usage": pi_models.with_window(e.get("usage")) if e["source"] == "pi" else e.get("usage"),
             "deletable": deletable,
             "origin": e.get("origin") or "",
             "headless": bool(e.get("headless")),

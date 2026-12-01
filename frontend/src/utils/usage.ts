@@ -32,10 +32,64 @@ export function contextLabel(u: SessionUsage | null, source: string): string | n
   return tokens > 0 ? `${formatTokens(tokens)} ${isContextOnlyUsage(source) ? "ctx" : "peak ctx"}` : null;
 }
 
+/** One decimal, trailing .0 dropped: 29.5%, 30%. */
+export function formatPercent(value: number): string {
+  return `${Number(value.toFixed(1))}%`;
+}
+
+/** Latest measured turn with its window; null when the window is unknown. */
 export function latestContext(u: SessionUsage) {
   const context = u.latest_context;
-  if (!context || context.tokens < 0 || context.window <= 0) return null;
-  return { ...context, percent: Math.round((context.tokens / context.window) * 100) };
+  if (!context || context.tokens < 0 || !context.window || context.window <= 0) return null;
+  return {
+    tokens: context.tokens,
+    window: context.window,
+    percent: Number(((context.tokens / context.window) * 100).toFixed(1)),
+    fromConfig: context.window_source === "pi_config",
+  };
+}
+
+export interface StatusRow {
+  label: string;
+  value: string;
+}
+
+export interface ContextStatus {
+  /** Occupancy with a known window. */
+  context: ReturnType<typeof latestContext>;
+  /** Latest measured size when the window is unknown. */
+  tokens: number | null;
+  /** Shown instead of a percentage when context is null. */
+  unknownNote: string;
+  compactions: StatusRow[];
+  cache: StatusRow;
+}
+
+/** The three context-status readings, in priority order. */
+export function contextStatus(u: SessionUsage): ContextStatus {
+  const context = latestContext(u);
+  const tokens = context ? null : u.latest_context?.tokens ?? null;
+  const unknownNote = u.context_pending
+    ? "Waiting for a new measurement after compaction."
+    : u.latest_context
+      ? "Context window not recorded."
+      : "Context size not recorded.";
+
+  const compactions: StatusRow[] = [];
+  const c = u.compactions;
+  if (c && c.auto !== null) {
+    compactions.push({ label: "Auto-compactions", value: String(c.auto) });
+    if (c.total > c.auto) compactions.push({ label: "Manual compactions", value: String(c.total - c.auto) });
+  } else if (c) {
+    compactions.push({ label: "Compactions", value: String(c.total) });
+  }
+
+  const latest = u.latest_cache;
+  const cache = {
+    label: latest?.before_compaction ? "Cache reuse before compaction" : "Latest cache reuse",
+    value: latest ? formatPercent(latest.percent) : "Not recorded",
+  };
+  return { context, tokens, unknownNote, compactions, cache };
 }
 
 /** Color bucket for a pressure percentage. */
@@ -116,6 +170,32 @@ export interface UsageChipModel {
   line: string;
 }
 
+export interface ContextChipModel {
+  /** Fill percentage for the mini meter; null hides the meter. */
+  percent: number | null;
+  text: string;
+  label: string;
+}
+
+/** Detail-pane trigger: mini meter + occupancy, or the best known size. */
+export function contextChipModel(usage: SessionUsage, source: string): ContextChipModel {
+  const status = contextStatus(usage);
+  if (status.context) {
+    const { percent, window } = status.context;
+    return {
+      percent,
+      text: formatPercent(percent),
+      label: `Context status: ${formatPercent(percent)} of ${formatTokens(window)}`,
+    };
+  }
+  const text = status.tokens !== null
+    ? formatTokens(status.tokens)
+    : usage.context_pending
+      ? "Compacted"
+      : contextLabel(usage, source) ?? "Context";
+  return { percent: null, text, label: `Context status: ${status.unknownNote}` };
+}
+
 /** Structured chip copy: bold primary ctx, muted secondary meta. */
 export function usageChipModel(
   usage: SessionUsage,
@@ -188,14 +268,19 @@ export function usageCopyText(session: Session): string {
   const usageAvailable = !contextOnly && u.token_scope !== "unknown";
   const hit = usageAvailable ? cacheHitRate(u) : null;
   const ctx = contextSize(u);
-  const latest = latestContext(u);
+  const status = contextStatus(u);
+  const latest = status.context;
   const tokenValue = (value: number | null) => usageAvailable ? formatTokens(value || 0) : "n/a";
   const lines = [
     `source: ${session.source}`,
     `title: ${session.title || "(none)"}`,
     `model: ${u.model || "—"}`,
     `${contextOnly ? "context" : "peak context"}: ${ctx > 0 ? formatTokens(ctx) : "—"}`,
-    ...(latest ? [`last recorded context: ${formatTokens(latest.tokens)} / ${formatTokens(latest.window)} (${latest.percent}%)`] : []),
+    `context in use: ${latest
+      ? `${formatPercent(latest.percent)} / ${formatTokens(latest.window)}${latest.fromConfig ? " (window from current Pi config)" : ""}`
+      : status.tokens !== null ? `${formatTokens(status.tokens)} (${status.unknownNote})` : status.unknownNote}`,
+    ...status.compactions.map((row) => `${row.label.toLowerCase()}: ${row.value}`),
+    `${status.cache.label.toLowerCase()}: ${status.cache.value}`,
     `output: ${tokenValue(u.output_tokens)}`,
     `input: ${tokenValue(u.input_tokens)}`,
     `cache read: ${tokenValue(u.cache_read_tokens)}`,

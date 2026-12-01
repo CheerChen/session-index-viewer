@@ -9,8 +9,9 @@ import {
 import {
   cacheHitRate,
   contextSize,
+  contextStatus,
+  formatPercent,
   isContextOnlyUsage,
-  latestContext,
   lifetimeTotal,
   pressureColor,
   tokenMixParts,
@@ -101,7 +102,8 @@ export function UsageModal({
   const hit = cacheHitRate(usage);
   const total = lifetimeTotal(usage);
   const ctx = contextSize(usage);
-  const context = latestContext(usage);
+  const status = contextStatus(usage);
+  const context = status.context;
 
   const handleCopy = async () => {
     try {
@@ -196,7 +198,7 @@ export function UsageModal({
       >
         <header className="usage-modal-head">
           <div className="usage-modal-head-text">
-            <div className="usage-modal-eyebrow">Session usage</div>
+            <div className="usage-modal-eyebrow">Context status</div>
             <h2 id={titleId} className="usage-modal-title">
               <span className="usage-modal-title-text">
                 {session.title || session.session_id}
@@ -220,109 +222,132 @@ export function UsageModal({
             type="button"
             className="usage-modal-close"
             onClick={onClose}
-            aria-label="Close usage details"
+            aria-label="Close context status"
           >
             ✕
           </button>
         </header>
 
-        <section className="usage-group">
-          <div className="usage-section-label">Overview</div>
-          <div
-            className={`usage-kpi-grid ${contextOnly ? "usage-kpi-grid--4" : ""}`}
-          >
-            {kpis.map((k) => (
-              <div key={k.label} className="usage-kpi">
-                <div className="usage-kpi-value">{k.value}</div>
-                <div className="usage-kpi-label">{k.label}</div>
-              </div>
-            ))}
+        <section className="usage-meter-block">
+          <div className="usage-meter-reading">
+            <h3>Context in use</h3>
+            <strong>
+              {context
+                ? `${formatPercent(context.percent)} / ${formatTokens(context.window)}`
+                : status.tokens !== null
+                  ? formatTokens(status.tokens)
+                  : "—"}
+            </strong>
           </div>
-          {context && (
-            <div className="usage-pressure">
-              <div className="usage-pressure-head">
-                <span className="usage-pressure-label">
-                  Last recorded context
-                </span>
+          {context ? (
+            <>
+              <div className="usage-meter-track" aria-hidden="true">
                 <span
-                  className="usage-pressure-value"
-                  style={{ color: pressureColor(context.percent) }}
-                >
-                  {formatTokens(context.tokens)} / {formatTokens(context.window)} ({context.percent}%)
-                </span>
-              </div>
-              <div className="usage-pressure-track" aria-hidden="true">
-                <div
-                  className="usage-pressure-fill"
                   style={{
                     width: `${Math.min(100, context.percent)}%`,
                     background: pressureColor(context.percent),
                   }}
                 />
               </div>
-            </div>
+              <div className="usage-meter-scale" aria-hidden="true">
+                <span>0%</span>
+                <span>50%</span>
+                <span>100%</span>
+              </div>
+              {context.fromConfig && (
+                <p className="usage-meter-note">Window from the current Pi configuration.</p>
+              )}
+            </>
+          ) : (
+            <p className="usage-meter-note">{status.unknownNote}</p>
           )}
         </section>
 
-        {branchUnknown ? (
-          <section className="usage-group">
-            <div className="usage-callout" role="note">
-              <strong>Branch usage unavailable</strong>
-              The inherited requests could not be verified against the parent session.
+        <dl className="usage-support">
+          {[...status.compactions, status.cache].map((row) => (
+            <div key={row.label}>
+              <dt>{row.label}</dt>
+              <dd>{row.value}</dd>
             </div>
-          </section>
-        ) : contextOnly ? (
+          ))}
+        </dl>
+
+        <details className="usage-details">
+          <summary>Token details</summary>
           <section className="usage-group">
-            <div className="usage-callout" role="note">
-              <strong>Context size only</strong>
-              This agent does not store lifetime input/output totals — only how
-              full the context window was ({formatTokens(ctx)} tokens).
-            </div>
-          </section>
-        ) : (
-          <section className="usage-group">
-            <div className="usage-section-label">{branch ? "Branch usage" : "Tokens"}</div>
-            {mix.length > 0 && (
-              <div className="usage-mix-bars">
-                {mix.map((part) => (
-                  <div key={part.key} className="usage-mix-row">
-                    <span className="usage-mix-label">{part.label}</span>
-                    <div className="usage-mix-track">
-                      <div
-                        className="usage-mix-fill"
-                        style={{
-                          // Share of lifetime total; scaleX keeps GPU-friendly path
-                          transform: `scaleX(${Math.max(part.pct / 100, 0.02)})`,
-                          background: part.color,
-                        }}
-                      />
-                    </div>
-                    <span className="usage-mix-value">
-                      {formatTokens(part.value)}
-                      <span className="usage-mix-pct">
-                        {Math.round(part.pct)}%
-                      </span>
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-            <dl className="usage-table">
-              {tokenRows.map((row) => (
-                <div key={row.label} className="usage-table-row">
-                  <dt>{row.label}</dt>
-                  <dd>{row.value}</dd>
+            <div className="usage-section-label">Overview</div>
+            <div
+              className={`usage-kpi-grid ${contextOnly ? "usage-kpi-grid--4" : ""}`}
+            >
+              {kpis.map((k) => (
+                <div key={k.label} className="usage-kpi">
+                  <div className="usage-kpi-value">{k.value}</div>
+                  <div className="usage-kpi-label">{k.label}</div>
                 </div>
               ))}
-            </dl>
+            </div>
           </section>
-        )}
 
-        <TableGroup title="Activity" rows={activityRows} />
+          {branchUnknown ? (
+            <section className="usage-group">
+              <div className="usage-callout" role="note">
+                <strong>Branch usage unavailable</strong>
+                The inherited requests could not be verified against the parent session.
+              </div>
+            </section>
+          ) : contextOnly ? (
+            <section className="usage-group">
+              <div className="usage-callout" role="note">
+                <strong>Context size only</strong>
+                This agent does not store lifetime input/output totals — only how
+                full the context window was ({formatTokens(ctx)} tokens).
+              </div>
+            </section>
+          ) : (
+            <section className="usage-group">
+              <div className="usage-section-label">{branch ? "Branch usage" : "Tokens"}</div>
+              {mix.length > 0 && (
+                <div className="usage-mix-bars">
+                  {mix.map((part) => (
+                    <div key={part.key} className="usage-mix-row">
+                      <span className="usage-mix-label">{part.label}</span>
+                      <div className="usage-mix-track">
+                        <div
+                          className="usage-mix-fill"
+                          style={{
+                            // Share of lifetime total; scaleX keeps GPU-friendly path
+                            transform: `scaleX(${Math.max(part.pct / 100, 0.02)})`,
+                            background: part.color,
+                          }}
+                        />
+                      </div>
+                      <span className="usage-mix-value">
+                        {formatTokens(part.value)}
+                        <span className="usage-mix-pct">
+                          {Math.round(part.pct)}%
+                        </span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <dl className="usage-table">
+                {tokenRows.map((row) => (
+                  <div key={row.label} className="usage-table-row">
+                    <dt>{row.label}</dt>
+                    <dd>{row.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          )}
 
-        <p className="usage-semantics">
-          {usageSemanticsNote(session.source, contextOnly)}
-        </p>
+          <TableGroup title="Activity" rows={activityRows} />
+
+          <p className="usage-semantics">
+            {usageSemanticsNote(session.source, contextOnly)}
+          </p>
+        </details>
 
         <footer className="usage-modal-foot">
           <button

@@ -708,7 +708,7 @@
         }
       }
 
-      /* Compact usage chip — bold primary ctx, muted secondary. */
+      /* Context-status chip — mini meter + occupancy. */
       .usage-chip {
         display: flex;
         align-items: center;
@@ -761,29 +761,17 @@
         color: var(--text-meta-strong);
       }
 
-      .usage-chip-tag {
-        flex-shrink: 0;
-        padding: 1px 6px;
-        border-radius: 999px;
-        background: color-mix(in oklch, var(--grok) 12%, var(--panel-strong));
-        color: var(--grok);
-        font-size: 10px;
-        font-weight: 600;
-        letter-spacing: 0.02em;
-      }
-
-      .usage-chip-secondary {
-        flex: 1 1 0;
-        min-width: 0;
+      .usage-chip-meter {
+        flex: 0 0 48px;
+        height: 4px;
+        border-radius: 3px;
+        background: var(--surface-tint-strong);
         overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        color: var(--muted);
-        font-weight: 400;
       }
 
       .usage-chip-affordance {
         flex-shrink: 0;
+        margin-left: auto;
         color: var(--muted);
         font-size: 14px;
         opacity: 0.55;
@@ -977,41 +965,114 @@
         font-size: 12px;
       }
 
-      .usage-pressure {
-        margin-top: 10px;
+      /* Context status (B): reading + 0–100% meter, then supporting rows. */
+      .usage-meter-block {
+        margin-bottom: 14px;
+        padding: 14px 13px;
+        border-radius: 12px;
+        background: var(--surface-tint-2);
       }
 
-      .usage-pressure-head {
+      .usage-meter-reading {
         display: flex;
-        justify-content: space-between;
+        flex-wrap: wrap;
         align-items: baseline;
-        margin-bottom: 6px;
+        justify-content: space-between;
+        gap: 6px 10px;
+        margin-bottom: 10px;
       }
 
-      .usage-pressure-label {
-        font-size: 11px;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
-        color: var(--muted);
-      }
-
-      .usage-pressure-value {
-        font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-        font-size: 12px;
+      .usage-meter-reading h3 {
+        margin: 0;
+        font-size: 13px;
         font-weight: 600;
+        color: var(--text-meta-strong);
       }
 
-      .usage-pressure-track {
-        height: 8px;
-        border-radius: 999px;
+      .usage-meter-reading strong {
+        font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+        font-size: 20px;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: -0.025em;
+        white-space: nowrap;
+        color: var(--text);
+      }
+
+      .usage-meter-track {
+        height: 12px;
+        border-radius: 3px;
         background: var(--surface-tint-strong);
         overflow: hidden;
       }
 
-      .usage-pressure-fill {
+      .usage-meter-track > span,
+      .usage-chip-meter > span {
+        display: block;
         height: 100%;
-        border-radius: 999px;
         transition: width 0.3s var(--ease-out);
+      }
+
+      .usage-meter-scale {
+        display: flex;
+        justify-content: space-between;
+        margin-top: 5px;
+        font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+        font-size: 11px;
+        color: var(--muted);
+      }
+
+      .usage-meter-note {
+        margin: 8px 0 0;
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      .usage-meter-reading + .usage-meter-note {
+        margin-top: 0;
+      }
+
+      .usage-support {
+        margin: 0 0 16px;
+      }
+
+      .usage-support > div {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 10px;
+        padding: 7px 1px;
+        font-size: 13px;
+      }
+
+      .usage-support > div + div {
+        border-top: 1px solid var(--line);
+      }
+
+      .usage-support dt {
+        color: var(--muted);
+      }
+
+      .usage-support dd {
+        margin: 0;
+        font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+        font-variant-numeric: tabular-nums;
+        font-weight: 650;
+        color: var(--text-meta-strong);
+      }
+
+      .usage-details {
+        margin-bottom: 14px;
+      }
+
+      .usage-details > summary {
+        cursor: pointer;
+        margin-bottom: 12px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      .usage-details:not([open]) > summary {
+        margin-bottom: 0;
       }
 
       .usage-kpi-grid {

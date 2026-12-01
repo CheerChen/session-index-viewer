@@ -28,6 +28,30 @@ def _duration_s(first_ts, last_ts):
         return 0
 
 
+def _context_status(latest_usage, pending, compactions):
+    """Latest context, compactions and latest cache reuse.
+
+    Claude logs carry no context window, so the window stays unknown.
+    """
+    status = {
+        "latest_context": None,
+        "context_pending": pending,
+        "compactions": compactions,
+        "latest_cache": None,
+    }
+    if latest_usage is None:
+        return status
+    inp, cache_read, cache_write = latest_usage
+    prompt = inp + cache_read + cache_write
+    if not pending:
+        status["latest_context"] = {"tokens": prompt, "window": None, "window_source": None}
+    status["latest_cache"] = {
+        "percent": round(cache_read / prompt * 100, 1),
+        "before_compaction": pending,
+    }
+    return status
+
+
 def parse_claude(records):
     first_user = ""
     title = ""
@@ -44,6 +68,9 @@ def parse_claude(records):
     user_turns = 0
     messages = 0
     peak_context_tokens = 0
+    latest_usage = None  # (inp, cache read, cache write) of the last measured turn
+    compactions = {"total": 0, "auto": 0}
+    compacted_after_latest = False
     origin = ""
     # A headless run later resumed in the TUI counts as interactive, so
     # one non-SDK entrypoint anywhere clears the flag.
@@ -67,6 +94,15 @@ def parse_claude(records):
             cwd = record["cwd"]
         if not session_id and record.get("sessionId"):
             session_id = record["sessionId"]
+        if rtype == "system" and record.get("subtype") == "compact_boundary":
+            compactions["total"] += 1
+            trigger = (record.get("compactMetadata") or {}).get("trigger")
+            if trigger == "auto" and compactions["auto"] is not None:
+                compactions["auto"] += 1
+            elif trigger != "manual":
+                # One boundary without a known trigger makes the split unknown.
+                compactions["auto"] = None
+            compacted_after_latest = True
         if rtype == "user":
             messages += 1
             text = claude_user_text(record)
@@ -90,6 +126,9 @@ def parse_claude(records):
             cache_creation_tokens += cc
             # Approximate context occupancy for this turn.
             peak_context_tokens = max(peak_context_tokens, inp + cr + cc)
+            if inp + cr + cc > 0 and not record.get("isSidechain"):
+                latest_usage = (inp, cr, cc)
+                compacted_after_latest = False
             content = msg.get("content")
             if isinstance(content, list):
                 tool_calls += sum(
@@ -143,6 +182,7 @@ def parse_claude(records):
             "peak_context_tokens": peak_context_tokens,
             "duration_s": _duration_s(first_ts, last_ts or sort_ts),
             "model": model,
+            **_context_status(latest_usage, compacted_after_latest, compactions),
         }
 
     return {

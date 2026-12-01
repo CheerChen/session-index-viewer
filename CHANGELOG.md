@@ -6,6 +6,10 @@
 - Pi forks report tokens from new requests only, without counting copied history or adding reasoning twice. Peak context still includes the inherited turns.
 - Session cards show peak context as a token count. Codex details use the latest recorded context and its recorded window for the progress bar, not lifetime usage or a guessed limit.
 - Cumulative cache hit rate now includes cache writes in the input total.
+- Session usage is now **Context status**: the detail-pane button shows a mini meter with the latest occupancy, and the dialog leads with context in use on a 0–100% scale, then compactions, then the latest turn's cache reuse. Token totals move into a collapsed section.
+- Pi context windows come from an exact provider + model match in the local Pi model table and are labelled as the current Pi configuration; unmatched sessions show the token count with the window unknown, never a guessed limit.
+- After a compaction with no new turn yet, the dialog says so instead of showing a stale percentage. Claude separates automatic from manual compactions; Pi shows the total; Codex shows none.
+- The launchd agent keeps the install-time `PATH`, so the server can run `pi`. Re-run `./install.sh` to pick this up.
 
 ## 2026-11-02
 

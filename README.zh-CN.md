@@ -28,7 +28,7 @@ open http://localhost:7333
 | `Enter` | 在终端恢复 |
 | `c` | 复制恢复命令 |
 | `p` | 置顶 / 取消置顶 |
-| `u` | 用量详情 |
+| `u` | 上下文状态 |
 | `x` | 移入 `~/.Trash` 或回收站（支持标记项批量删除） |
 | `m` / `⌘` + 点击 | 标记待批量删除 |
 | `n` / `N` | 下一个 / 上一个搜索命中 |
@@ -50,6 +50,7 @@ open http://localhost:7333
 ## 补充说明
 
 - **搜索**：英文默认按完整单词匹配（中日文仍支持片段匹配）；开启 **Substring** 可匹配单词内部子串，用 `"双引号"` 匹配完整短语（不含 `Thinking` 内容）。索引缓存在 `~/.cache/session-index-viewer/index.db`，删除后自动重建。
+- **上下文状态**：百分比需要会话的上下文窗口上限。Codex 日志自带；Pi 会话按其 provider 和模型去本机 Pi 模型表里查（服务端 `PATH` 里要有 `pi`），反映的是当前 Pi 配置。其余来源只显示 token 数，上限标为未记录。
 - **删除**：文件类来源直接移入 `~/.Trash`（Windows 为回收站）；SQLite 来源（Devin、Copilot、opencode）先将会话记录导出为 JSON 存档放入废纸篓/回收站，再删库中行。
 - **Headless**：非交互会话（`-p`、`exec`、ACP/MCP、subagent）在默认 `Interactive` 筛选下隐藏；Pi 的 `-p` 与 TUI 落盘格式相同，无法区分。
 - **多机同步**：按文件拆分的目录（`~/.claude/projects`、`~/.codex/sessions`、`~/.pi/agent/sessions`，以及排除 `session_search.sqlite` / `*.lock` 后的 `~/.grok/sessions`）可用 Syncthing 同步；单库 SQLite 来源不支持多机合并。来自其他机器 `/Users/<name>`、`/home/<name>` 或 `C:\Users\<name>` 的路径会自动显示 host 标签，并在恢复时映射回本机 home 目录。

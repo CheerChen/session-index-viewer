@@ -28,7 +28,7 @@ open http://localhost:7333
 | `Enter` | Resume in terminal |
 | `c` | Copy resume command |
 | `p` | Pin / unpin |
-| `u` | Usage details |
+| `u` | Context status |
 | `x` | Move session (or marked set) to Trash / Recycle Bin |
 | `m` / `⌘`-click | Mark for bulk delete |
 | `n` / `N` | Next / previous search match |
@@ -50,6 +50,7 @@ open http://localhost:7333
 ## Notes
 
 - **Search**: Matches whole words by default (CJK fragments always match); toggle **Substring** to match inside Latin words, or wrap `"double quotes"` for an exact phrase. `Thinking` blocks are excluded. Index cache lives at `~/.cache/session-index-viewer/index.db` and rebuilds if deleted.
+- **Context status**: Percentages need the session's context window. Codex records it; for Pi, the viewer looks up the session's provider and model in the local Pi model table (`pi` must be on the server's `PATH`), so the value reflects the current Pi configuration. Everything else shows the token count with the window marked unknown.
 - **Deletion**: File-backed sources move directly to `~/.Trash` (or the Windows Recycle Bin). SQLite-backed sources (Devin, Copilot, opencode) archive a JSON row dump there before deleting DB rows.
 - **Headless**: Non-interactive runs (`-p`, `exec`, ACP/MCP, subagents) are hidden by default under `Interactive`; Pi `-p` runs write the same JSONL as the TUI and cannot be distinguished.
 - **Syncing across machines**: Per-file stores (`~/.claude/projects`, `~/.codex/sessions`, `~/.pi/agent/sessions`, and `~/.grok/sessions` excluding `session_search.sqlite` / `*.lock`) sync cleanly via Syncthing; single-file SQLite stores do not. Foreign `/Users/<name>`, `/home/<name>`, or `C:\Users\<name>` prefixes in `cwd` show a host badge and remap to your local home directory on resume.

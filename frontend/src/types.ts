@@ -12,7 +12,21 @@ export interface SessionUsage {
   user_turns: number;
   messages: number;
   peak_context_tokens: number;
-  latest_context?: { tokens: number; window: number } | null;
+  // Latest measured turn. window is null when the log does not record it
+  // and no exact Pi model-table match exists; "pi_config" means the window
+  // comes from the current Pi configuration, not from the log.
+  latest_context?: {
+    tokens: number;
+    window: number | null;
+    window_source?: "recorded" | "pi_config" | null;
+  } | null;
+  // Compacted after the latest measured turn: current size is unknown.
+  context_pending?: boolean;
+  // null: the source does not record compactions reliably. auto is null
+  // when the trigger cannot be told apart.
+  compactions?: { total: number; auto: number | null } | null;
+  latest_cache?: { percent: number; before_compaction: boolean } | null;
+  model_ref?: { provider: string; model: string } | null;
   duration_s: number;
   model: string;
 }

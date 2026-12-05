@@ -8,16 +8,17 @@
   <img src="docs/screenshot.jpg" alt="Session Index Viewer" width="900" />
 </p>
 
-## 运行与卸载
+## 运行
 
 ```bash
-./install.sh            # macOS：构建前端（bun 或 npm）并注册 launchd 自启
+./install.sh            # 构建前端（bun 或 npm）
+python3 server.py       # 监听 127.0.0.1:7333
 open http://localhost:7333
 ```
 
-- **前台运行**（macOS / Windows）：`python3 server.py`（Windows 用 `python server.py`，监听 `127.0.0.1:7333`）。
-- **重建前端**：`cd frontend && bun run build`。
-- **卸载服务**（移除 macOS `launchd` 配置与日志）：`./uninstall.sh`。
+- **Windows**：`python server.py`。
+- **常驻运行**：用任意进程管理器跑 `python3 server.py`（macOS 可用带 `KeepAlive` 的 LaunchAgent）。它的 `PATH` 要能找到 `pi` 和 `node`：server 会调用 `pi` 读取模型表。
+- **重建前端**：拉取前端改动后重新运行 `./install.sh`。
 - **恢复终端**：macOS 按 **Ghostty**（≥ 1.3 在现有实例新建标签页）、**iTerm**、**Terminal.app** 顺序自动检测；Windows 新开 **PowerShell**（优先 `pwsh` 7）。
 
 ## 快捷键

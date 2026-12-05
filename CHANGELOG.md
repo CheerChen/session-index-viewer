@@ -9,7 +9,9 @@
 - Session usage is now **Context status**: the detail-pane button shows a mini meter with the latest occupancy, and the dialog leads with context in use on a 0–100% scale, then compactions, then the latest turn's cache reuse. Token totals move into a collapsed section.
 - Pi context windows come from an exact provider + model match in the local Pi model table and are labelled as the current Pi configuration; unmatched sessions show the token count with the window unknown, never a guessed limit.
 - After a compaction with no new turn yet, the dialog says so instead of showing a stale percentage. Claude separates automatic from manual compactions; Pi shows the total; Codex shows none.
-- The launchd agent keeps the install-time `PATH`, so the server can run `pi`. Re-run `./install.sh` to pick this up.
+
+### Install
+- `install.sh` only builds the frontend; it no longer registers a launchd agent, and `uninstall.sh` is gone. Run `server.py` under your own process manager with a `PATH` that reaches `pi` and `node` (see README). To drop the old agent: `launchctl bootout gui/$UID/dev.session-index-viewer` and delete `~/Library/LaunchAgents/dev.session-index-viewer.plist`.
 
 ## 2026-11-02
 

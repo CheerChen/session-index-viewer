@@ -11,13 +11,14 @@ Local web viewer for **Claude Code**, **Codex**, **Devin**, **Grok**, **Pi**, **
 ## Run
 
 ```bash
-./install.sh            # macOS: build frontend (bun or npm) + start launchd agent
+./install.sh            # build the frontend (bun or npm)
+python3 server.py       # binds 127.0.0.1:7333
 open http://localhost:7333
 ```
 
-- **Foreground** (macOS / Windows): `python3 server.py` (`python server.py` on Windows; binds `127.0.0.1:7333`).
-- **Rebuild frontend**: `cd frontend && bun run build`.
-- **Uninstall** (macOS `launchd` agent, plist, and logs): `./uninstall.sh`.
+- **Windows**: `python server.py`.
+- **Keep it running**: run `python3 server.py` under any process manager (on macOS, a LaunchAgent with `KeepAlive`). Its `PATH` must reach `pi` and `node`: the server runs `pi` to read the model table.
+- **Rebuild frontend**: re-run `./install.sh` after pulling frontend changes.
 - **Resume terminal**: macOS opens **Ghostty** (new tab on ≥ 1.3), **iTerm**, or **Terminal.app** in that order; Windows opens **PowerShell** (`pwsh` 7 when installed).
 
 ## Keyboard
